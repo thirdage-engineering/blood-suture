@@ -1,0 +1,49 @@
+namespace suture
+
+test "take never overflows or returns an out-of-range span" (seed: u64, mut random: std.Tape) {
+    let input = b"0123456789"
+    let pos = random.draw<u64>()
+    let n = random.draw<u64>()
+    match take(input, pos, n) {
+        .Ok(p) => {
+            assert pos <= input.len()
+            assert n <= input.len() - pos
+            assert p.value.start == pos && p.value.end == p.next
+            assert p.next <= input.len() && p.next - pos == n
+        },
+        .Err(e) => {
+            if pos > input.len() { assert e.kind == .OutOfBounds && e.offset == pos }
+            else { assert n > input.len() - pos && e.kind == .UnexpectedEnd && e.offset == input.len() }
+        }
+    }
+}
+
+test "take agrees with a bounded reference" (seed: u64, mut random: std.Tape) {
+    let input = b"0123456789"
+    let pos = random.pick(14)
+    let n = random.pick(14)
+    let r = take(input, pos, n)
+    assert r.is_ok() == (pos <= 10 && pos + n <= 10)
+}
+
+test "u32 endian decoding agrees with arithmetic" (seed: u64, mut random: std.Tape) {
+    let a = random.draw<u8>()
+    let b = random.draw<u8>()
+    let c = random.draw<u8>()
+    let d = random.draw<u8>()
+    let input = [a, b, c, d]
+    let be = a.to_u64() * 16777216 + b.to_u64() * 65536 + c.to_u64() * 256 + d.to_u64()
+    let le = d.to_u64() * 16777216 + c.to_u64() * 65536 + b.to_u64() * 256 + a.to_u64()
+    assert u32be(input, 0) is .Ok(p) && p.value.to_u64() == be && p.next == 4
+    assert u32le(input, 0) is .Ok(p) && p.value.to_u64() == le && p.next == 4
+}
+
+test "every proper truncation of four bytes is rejected" {
+    let input = b"ABCD"
+    for n in 0..4 {
+        assert u32be(input[0..n], 0) is .Err(e) && e.kind == .UnexpectedEnd && e.offset == n
+        assert u32le(input[0..n], 0) is .Err(e) && e.kind == .UnexpectedEnd && e.offset == n
+    }
+    assert u32be(input, std.u64.MAX) is .Err(e) && e.kind == .OutOfBounds
+    assert take(input, 1, std.u64.MAX) is .Err(e) && e.kind == .UnexpectedEnd
+}

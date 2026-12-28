@@ -1,0 +1,110 @@
+namespace suture
+
+pub struct Pair<A, B> { pub first: A, pub second: B }
+
+/// Run two parsers sequentially, enforcing cursor bounds for both.
+pub fn pair<A, B>(input: [u8], offset: u64, first: ([u8], u64) -> Result<Parsed<A>, ParseError>, second: ([u8], u64) -> Result<Parsed<B>, ParseError>) -> Result<Parsed<Pair<A, B>>, ParseError> {
+    if offset > input.len() { return error<Pair<A, B>>(.OutOfBounds, offset) }
+    match first(input, offset) {
+        .Err(e) => .Err(e),
+        .Ok(a) => {
+            if a.next < offset || a.next > input.len() { return error<Pair<A, B>>(.InvalidParser, offset) }
+            match second(input, a.next) {
+                .Err(e) => .Err(e),
+                .Ok(b) => {
+                    if b.next < a.next || b.next > input.len() { return error<Pair<A, B>>(.InvalidParser, a.next) }
+                    .Ok(Parsed { value: Pair { first: move a.value, second: move b.value }, next: b.next })
+                }
+            }
+        }
+    }
+}
+
+/// Try the second parser only if the first reports a mismatch. A truncated
+/// prefix, bad cursor, or parser contract violation is not a mismatch.
+pub fn alt<T>(input: [u8], offset: u64, first: ([u8], u64) -> Result<Parsed<T>, ParseError>, second: ([u8], u64) -> Result<Parsed<T>, ParseError>) -> Result<Parsed<T>, ParseError> {
+    if offset > input.len() { return error<T>(.OutOfBounds, offset) }
+    match first(input, offset) {
+        .Ok(a) => {
+            if a.next < offset || a.next > input.len() { return error<T>(.InvalidParser, offset) }
+            .Ok(move a)
+        },
+        .Err(a) => {
+            if a.kind != .Mismatch { return .Err(a) }
+            match second(input, offset) {
+                .Ok(b) => {
+                    if b.next < offset || b.next > input.len() { return error<T>(.InvalidParser, offset) }
+                    .Ok(move b)
+                },
+                .Err(b) => {
+                    if b.kind == .Mismatch && a.offset > b.offset { return .Err(a) }
+                    .Err(b)
+                }
+            }
+        }
+    }
+}
+
+/// Match an optional value. Only a mismatch becomes None.
+pub fn optional<T>(input: [u8], offset: u64, parser: ([u8], u64) -> Result<Parsed<T>, ParseError>) -> Result<Parsed<Option<T>>, ParseError> {
+    if offset > input.len() { return error<Option<T>>(.OutOfBounds, offset) }
+    match parser(input, offset) {
+        .Ok(p) => {
+            if p.next < offset || p.next > input.len() { return error<Option<T>>(.InvalidParser, offset) }
+            .Ok(Parsed { value: .Some(move p.value), next: p.next })
+        },
+        .Err(e) => {
+            if e.kind == .Mismatch { return .Ok(Parsed { value: .None, next: offset }) }
+            .Err(e)
+        }
+    }
+}
+
+/// Repeat until mismatch or max_count. Never loop on a zero-width parser.
+/// UnexpectedEnd propagates: the caller chooses whether EOF is acceptable.
+pub fn many<T>(input: [u8], offset: u64, max_count: u64, parser: ([u8], u64) -> Result<Parsed<T>, ParseError>) -> Result<Parsed<Vec<T>>, ParseError> {
+    if offset > input.len() { return error<Vec<T>>(.OutOfBounds, offset) }
+    let next = offset
+    let values: Vec<T> = []
+    for _ in 0..max_count {
+        match parser(input, next) {
+            .Ok(p) => {
+                if p.next < next || p.next > input.len() { return error<Vec<T>>(.InvalidParser, next) }
+                if p.next == next { return error<Vec<T>>(.NoProgress, next) }
+                next = p.next
+                values.push(move p.value)
+            },
+            .Err(e) => {
+                if e.kind == .Mismatch { return .Ok(Parsed { value: move values, next }) }
+                return .Err(e)
+            }
+        }
+    }
+    .Ok(Parsed { value: move values, next })
+}
+
+/// Map a result without moving or copying the input buffer.
+pub fn map<A, B>(input: [u8], offset: u64, parser: ([u8], u64) -> Result<Parsed<A>, ParseError>, transform: (move A) -> B) -> Result<Parsed<B>, ParseError> {
+    if offset > input.len() { return error<B>(.OutOfBounds, offset) }
+    match parser(input, offset) {
+        .Err(e) => .Err(e),
+        .Ok(p) => {
+            if p.next < offset || p.next > input.len() { return error<B>(.InvalidParser, offset) }
+            .Ok(Parsed { value: transform(move p.value), next: p.next })
+        }
+    }
+}
+
+/// Run a parser and require that it consumes the entire remaining input.
+pub fn complete<T>(input: [u8], offset: u64, parser: ([u8], u64) -> Result<Parsed<T>, ParseError>) -> Result<Parsed<T>, ParseError> {
+    if offset > input.len() { return error<T>(.OutOfBounds, offset) }
+    match parser(input, offset) {
+        .Err(e) => .Err(e),
+        .Ok(p) => {
+            if p.next < offset || p.next > input.len() { return error<T>(.InvalidParser, offset) }
+            if p.next != input.len() { return error<T>(.TrailingInput, p.next) }
+            .Ok(move p)
+        }
+    }
+}
+

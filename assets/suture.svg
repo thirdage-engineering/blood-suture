@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" role="img" aria-labelledby="title desc">
+  <title id="title">Suture</title><desc id="desc">A red thread joins five separate bytes, representing composable parsers for Blood.</desc>
+  <rect x="1" y="1" width="758" height="218" rx="24" fill="#130e15" stroke="#38252f" stroke-width="2"/>
+  <g transform="translate(32 35)">
+    <rect x="0" y="0" width="150" height="150" rx="24" fill="#221721" stroke="#51323d"/>
+    <path d="M38 40h48c15 0 26 11 26 25S101 90 86 90H64c-14 0-26 10-26 24" stroke="#ff586d" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M35 64h21m-4 26h21m12-25h18" stroke="#f9b9be" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="38" cy="40" r="8" fill="#fff1f3"/><circle cx="38" cy="114" r="8" fill="#fff1f3"/>
+  </g>
+  <text x="214" y="103" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="64" font-weight="700" letter-spacing="-4" fill="#fff1f3">suture</text>
+  <text x="218" y="139" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="16" fill="#f48595" letter-spacing="1">PARSER COMBINATORS FOR BLOOD</text>
+  <text x="218" y="173" font-family="system-ui, sans-serif" font-size="17" fill="#a99aa6">Compose small parsers. Keep the bytes intact.</text>
+</svg>

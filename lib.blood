@@ -1,0 +1,86 @@
+namespace suture
+
+/// Byte range in the original input. The offsets are half-open [start, end).
+@derive(Copy, Eq, Show)
+pub struct Span { pub start: u64, pub end: u64 }
+
+/// The exact failure offset and its category. No input is retained.
+@derive(Copy, Eq, Show)
+pub enum ErrorKind { OutOfBounds, UnexpectedEnd, Mismatch, TrailingInput, NoProgress, InvalidParser }
+@derive(Copy, Eq, Show)
+pub struct ParseError { pub kind: ErrorKind, pub offset: u64 }
+
+/// A parsed value and the offset at which the next parser should begin.
+pub struct Parsed<T> { pub value: T, pub next: u64 }
+
+priv fn error<T>(kind: ErrorKind, offset: u64) -> Result<Parsed<T>, ParseError> {
+    .Err(ParseError { kind, offset })
+}
+
+/// Consume n bytes without copying them. The caller owns the source.
+pub fn take(input: [u8], offset: u64, n: u64) -> Result<Parsed<Span>, ParseError> {
+    if offset > input.len() { return error<Span>(.OutOfBounds, offset) }
+    if n > input.len() - offset { return error<Span>(.UnexpectedEnd, input.len()) }
+    let next = offset + n
+    .Ok(Parsed { value: Span { start: offset, end: next }, next })
+}
+
+/// Match an exact byte sequence. Report the first mismatching byte.
+pub fn tag(input: [u8], offset: u64, expected: [u8]) -> Result<Parsed<Span>, ParseError> {
+    if offset > input.len() { return error<Span>(.OutOfBounds, offset) }
+    for i in 0..expected.len() {
+        if i >= input.len() - offset { return error<Span>(.UnexpectedEnd, input.len()) }
+        if input[offset + i] != expected[i] { return error<Span>(.Mismatch, offset + i) }
+    }
+    take(input, offset, expected.len())
+}
+
+pub fn byte(input: [u8], offset: u64) -> Result<Parsed<u8>, ParseError> {
+    if offset > input.len() { return error<u8>(.OutOfBounds, offset) }
+    if offset == input.len() { return error<u8>(.UnexpectedEnd, offset) }
+    .Ok(Parsed { value: input[offset], next: offset + 1 })
+}
+
+pub fn u16be(input: [u8], offset: u64) -> Result<Parsed<u16>, ParseError> {
+    match take(input, offset, 2) {
+        .Err(e) => .Err(e),
+        .Ok(p) => .Ok(Parsed { value: (input[offset].to_u16() << 8) | input[offset + 1].to_u16(), next: p.next })
+    }
+}
+
+pub fn u16le(input: [u8], offset: u64) -> Result<Parsed<u16>, ParseError> {
+    match take(input, offset, 2) {
+        .Err(e) => .Err(e),
+        .Ok(p) => .Ok(Parsed { value: input[offset].to_u16() | (input[offset + 1].to_u16() << 8), next: p.next })
+    }
+}
+
+pub fn u32be(input: [u8], offset: u64) -> Result<Parsed<u32>, ParseError> {
+    match take(input, offset, 4) {
+        .Err(e) => .Err(e),
+        .Ok(p) => .Ok(Parsed { value: (input[offset].to_u32() << 24) | (input[offset + 1].to_u32() << 16) | (input[offset + 2].to_u32() << 8) | input[offset + 3].to_u32(), next: p.next })
+    }
+}
+
+pub fn u32le(input: [u8], offset: u64) -> Result<Parsed<u32>, ParseError> {
+    match take(input, offset, 4) {
+        .Err(e) => .Err(e),
+        .Ok(p) => .Ok(Parsed { value: input[offset].to_u32() | (input[offset + 1].to_u32() << 8) | (input[offset + 2].to_u32() << 16) | (input[offset + 3].to_u32() << 24), next: p.next })
+    }
+}
+
+pub fn eof(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> {
+    if offset > input.len() { return error<Span>(.OutOfBounds, offset) }
+    if offset != input.len() { return error<Span>(.TrailingInput, offset) }
+    take(input, offset, 0)
+}
+
+/// Consume the longest byte prefix satisfying predicate (including empty).
+/// Text callers must choose UTF-8-aware predicates or interpret spans as bytes.
+pub fn take_while(input: [u8], offset: u64, predicate: (u8) -> bool) -> Result<Parsed<Span>, ParseError> {
+    if offset > input.len() { return error<Span>(.OutOfBounds, offset) }
+    let next = offset
+    while next < input.len() && predicate(input[next]) { next += 1 }
+    take(input, offset, next - offset)
+}
+

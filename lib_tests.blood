@@ -1,0 +1,23 @@
+namespace suture
+
+test "take boundaries" {
+    let r = take(b"abc", 1, 2)
+    assert r is .Ok(p) && p.value.start == 1 && p.value.end == 3 && p.next == 3
+    assert take(b"abc", 1, 3) is .Err(e) && e.kind == .UnexpectedEnd && e.offset == 3
+    assert take(b"abc", 4, 0) is .Err(e) && e.kind == .OutOfBounds
+}
+
+test "tag and integers" {
+    assert tag(b"RIFF", 0, b"RIFF") is .Ok(p) && p.next == 4
+    assert tag(b"RIFX", 0, b"RIFF") is .Err(e) && e.offset == 3 && e.kind == .Mismatch
+    assert u16be([0x12u8, 0x34u8], 0) is .Ok(p) && p.value == 0x1234u16
+    assert u16le([0x12u8, 0x34u8], 0) is .Ok(p) && p.value == 0x3412u16
+}
+
+priv fn ascii_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+
+test "take while supports exact byte spans" {
+    assert take_while(b"42ms", 0, ascii_digit) is .Ok(p) && p.value.end == 2 && p.next == 2
+    assert take_while(b"a", 0, ascii_digit) is .Ok(p) && p.next == 0
+    assert take_while(b"", 1, ascii_digit) is .Err(e) && e.kind == .OutOfBounds
+}

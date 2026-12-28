@@ -1,0 +1,140 @@
+namespace suture
+
+// Real file and wire layouts, synthetic fixtures. These are examples rather
+// than exported format-specific APIs. See examples/README.md for scope.
+
+@derive(Copy, Eq, Show)
+struct PngChunk { length: u32, kind: Span, data: Span, crc: u32 }
+
+priv fn four(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> {
+    take(input, offset, 4)
+}
+
+// One PNG chunk envelope, not a PNG decoder or CRC validator.
+priv fn png_chunk(input: [u8], offset: u64) -> Result<Parsed<PngChunk>, ParseError> {
+    match pair<u32, Span>(input, offset, u32be, four) {
+        .Err(e) => .Err(e),
+        .Ok(h) => {
+            if h.value.first > 0x7fffffffu32 { return .Err(ParseError { kind: .Mismatch, offset }) }
+            match take(input, h.next, h.value.first.to_u64()) {
+                .Err(e) => .Err(e),
+                .Ok(d) => match u32be(input, d.next) {
+                    .Err(e) => .Err(e),
+                    .Ok(c) => .Ok(Parsed { value: PngChunk { length: h.value.first, kind: h.value.second, data: d.value, crc: c.value }, next: c.next })
+                }
+            }
+        }
+    }
+}
+
+priv fn png_signature(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> {
+    tag(input, offset, [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8])
+}
+
+test "example PNG chunk envelope, length and truncation" {
+    // Actual IEND chunk bytes, including its fixed CRC (stored, not verified here).
+    let input = [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8, 0u8, 0u8, 0u8, 0u8, 73u8, 69u8, 78u8, 68u8, 174u8, 66u8, 96u8, 130u8]
+    assert pair<Span, PngChunk>(input, 0, png_signature, png_chunk) is .Ok(p) && p.next == 20 && p.value.second.length == 0 && p.value.second.kind.start == 12 && p.value.second.data.start == 16 && p.value.second.data.end == 16 && p.value.second.crc == 0xae426082u32
+    for i in 8..20 {
+        assert png_chunk(input[0..i], 8) is .Err(e) && e.kind == .UnexpectedEnd && e.offset == i
+    }
+    let too_large = [128u8, 0u8, 0u8, 0u8, 73u8, 68u8, 65u8, 84u8]
+    assert png_chunk(too_large, 0) is .Err(e) && e.kind == .Mismatch && e.offset == 0
+}
+
+test "example PNG data chunk is a span and its CRC follows payload" {
+    // Synthetic IDAT envelope. We do not interpret compressed data or validate CRC.
+    let input = [0u8, 0u8, 0u8, 3u8, 73u8, 68u8, 65u8, 84u8, 1u8, 2u8, 3u8, 0u8, 0u8, 0u8, 0u8]
+    assert png_chunk(input, 0) is .Ok(p) && p.value.length == 3 && p.value.data.start == 8 && p.value.data.end == 11 && p.next == 15
+    for i in 0..15 {
+        assert png_chunk(input[0..i], 0) is .Err(e) && e.kind == .UnexpectedEnd && e.offset == i
+    }
+}
+
+priv fn manual_dword(input: [u8], offset: u64) -> u32 {
+    (input[offset].to_u32() << 24) | (input[offset + 1].to_u32() << 16) | (input[offset + 2].to_u32() << 8) | input[offset + 3].to_u32()
+}
+
+// Format-specific baseline with the same accepted bytes and error offsets.
+// Unlike the reusable primitives, this function owns every span and cursor check.
+priv fn manual_png_chunk(input: [u8], offset: u64) -> Result<Parsed<PngChunk>, ParseError> {
+    if offset > input.len() { return .Err(ParseError { kind: .OutOfBounds, offset }) }
+    if input.len() - offset < 8 { return .Err(ParseError { kind: .UnexpectedEnd, offset: input.len() }) }
+    let n = manual_dword(input, offset)
+    if n > 0x7fffffffu32 { return .Err(ParseError { kind: .Mismatch, offset }) }
+    let start = offset + 8
+    if n.to_u64() > input.len() - start { return .Err(ParseError { kind: .UnexpectedEnd, offset: input.len() }) }
+    let stop = start + n.to_u64()
+    if input.len() - stop < 4 { return .Err(ParseError { kind: .UnexpectedEnd, offset: input.len() }) }
+    let crc = manual_dword(input, stop)
+    .Ok(Parsed { value: PngChunk { length: n, kind: Span { start: offset + 4, end: start }, data: Span { start, end: stop }, crc }, next: stop + 4 })
+}
+
+test "example PNG manual parity at all fixture prefixes and cursors" {
+    let input = [0u8, 0u8, 0u8, 3u8, 73u8, 68u8, 65u8, 84u8, 1u8, 2u8, 3u8, 0u8, 0u8, 0u8, 0u8]
+    for n in 0..16 {
+        for offset in 0..17 {
+            let a = png_chunk(input[0..n], offset)
+            let b = manual_png_chunk(input[0..n], offset)
+            match a {
+                .Ok(p) => assert b is .Ok(q) && p.next == q.next && p.value == q.value,
+                .Err(e) => assert b is .Err(f) && e == f
+            }
+        }
+    }
+}
+
+@derive(Copy, Eq, Show)
+struct DnsHeader { id: u16, flags: u16, questions: u16, answers: u16, authority: u16, additional: u16 }
+
+priv fn two_words(input: [u8], offset: u64) -> Result<Parsed<Pair<u16, u16>>, ParseError> {
+    pair<u16, u16>(input, offset, u16be, u16be)
+}
+
+priv fn four_words(input: [u8], offset: u64) -> Result<Parsed<Pair<Pair<u16, u16>, Pair<u16, u16>>>, ParseError> {
+    pair<Pair<u16, u16>, Pair<u16, u16>>(input, offset, two_words, two_words)
+}
+
+// DNS fixed header only. Message sections and name compression are out of scope.
+priv fn dns_header(input: [u8], offset: u64) -> Result<Parsed<DnsHeader>, ParseError> {
+    match pair<Pair<u16, u16>, Pair<Pair<u16, u16>, Pair<u16, u16>>>(input, offset, two_words, four_words) {
+        .Err(e) => .Err(e),
+        .Ok(p) => .Ok(Parsed { value: DnsHeader {
+            id: p.value.first.first, flags: p.value.first.second,
+            questions: p.value.second.first.first, answers: p.value.second.first.second,
+            authority: p.value.second.second.first, additional: p.value.second.second.second
+        }, next: p.next })
+    }
+}
+
+// Honest fixed-format baseline: a single length guard and six direct reads.
+priv fn manual_word(input: [u8], offset: u64) -> u16 {
+    (input[offset].to_u16() << 8) | input[offset + 1].to_u16()
+}
+
+priv fn manual_dns_header(input: [u8], offset: u64) -> Result<Parsed<DnsHeader>, ParseError> {
+    if offset > input.len() { return .Err(ParseError { kind: .OutOfBounds, offset }) }
+    if input.len() - offset < 12 { return .Err(ParseError { kind: .UnexpectedEnd, offset: input.len() }) }
+    .Ok(Parsed { value: DnsHeader {
+        id: manual_word(input, offset), flags: manual_word(input, offset + 2),
+        questions: manual_word(input, offset + 4), answers: manual_word(input, offset + 6),
+        authority: manual_word(input, offset + 8), additional: manual_word(input, offset + 10)
+    }, next: offset + 12 })
+}
+
+test "example DNS header parsing and manual equivalence" {
+    // Header embedded at offset 2, extra byte simulates the beginning of a question.
+    let input = [0u8, 0u8, 0x12u8, 0x34u8, 1u8, 0u8, 0u8, 1u8, 0u8, 2u8, 0u8, 3u8, 0u8, 4u8, 3u8]
+    assert dns_header(input, 2) is .Ok(p) && p.value.id == 0x1234u16 && p.value.flags == 0x0100u16 && p.value.questions == 1 && p.value.answers == 2 && p.value.authority == 3 && p.value.additional == 4 && p.next == 14
+    // Compare values and errors for every prefix length and every starting cursor.
+    for n in 0..16 {
+        for offset in 0..17 {
+            let a = dns_header(input[0..n], offset)
+            let b = manual_dns_header(input[0..n], offset)
+            match a {
+                .Ok(p) => assert b is .Ok(q) && p.next == q.next && p.value == q.value,
+                .Err(e) => assert b is .Err(f) && e == f
+            }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+namespace suture
+
+priv fn riff(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> { tag(input, offset, b"RIFF") }
+priv fn wave(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> { tag(input, offset, b"WAVE") }
+priv fn riff_size(input: [u8], offset: u64) -> Result<Parsed<Pair<Span, u32>>, ParseError> { pair<Span, u32>(input, offset, riff, u32le) }
+priv fn wave_prefix(input: [u8], offset: u64) -> Result<Parsed<Pair<Pair<Span, u32>, Span>>, ParseError> {
+    pair<Pair<Span, u32>, Span>(input, offset, riff_size, wave)
+}
+
+test "RIFF WAVE prefix example" {
+    let input = [82u8, 73u8, 70u8, 70u8, 36u8, 0u8, 0u8, 0u8, 87u8, 65u8, 86u8, 69u8]
+    assert complete<Pair<Pair<Span, u32>, Span>>(input, 0, wave_prefix) is .Ok(p) && p.value.first.second == 36 && p.next == 12
+    assert wave_prefix(input[0..11], 0) is .Err(e) && e.kind == .UnexpectedEnd && e.offset == 11
+    assert wave_prefix(b"RIFX", 0) is .Err(e) && e.kind == .Mismatch && e.offset == 3
+}

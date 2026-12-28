@@ -1,0 +1,5 @@
+# Contributing to Suture
+
+Small, composable additions are welcome. Pin Blood 0.0.25. Start with a failing test showing a concrete grammar or malformed input, then implement the smallest primitive or combinator that solves it. For parser changes, verify success offsets, invalid offsets, empty input, truncation, and no-progress behavior. For combinators test a callback that returns an invalid cursor. Do not copy upstream implementations; respect licenses for any imported fixtures. Keep the core capability-free and dependency-free. No automated CI is enabled; include your compiler version, OS, and test results in your pull request.
+
+Ideas: explicit count/terminated/separated-list combinators, richer diagnostic context, streaming semantics, and measured throughput versus existing alternatives. These are not implemented or promised. Avoid a full clone of nom or broad API churn. Any speed claim needs exact input/output parity, compiler/linker flags, workload, hardware, repeatable command and raw timings.

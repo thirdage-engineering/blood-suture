@@ -1,0 +1,53 @@
+{
+  "$schema": "https://raw.githubusercontent.com/hashgraph-online/awesome-blood/main/schema/blood-resource-v1.1.0.schema.json",
+  "specVersion": "1.1.0",
+  "name": "Suture",
+  "version": "0.1.0",
+  "kind": "package",
+  "summary": "Experimental dependency-free byte parser combinators for Blood, with typed values, explicit offsets and property tests.",
+  "url": "https://github.com/thirdage-engineering/blood-suture",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thirdage-engineering/blood-suture"
+  },
+  "documentation": "https://github.com/thirdage-engineering/blood-suture#readme",
+  "license": "MIT",
+  "icon": "https://raw.githubusercontent.com/thirdage-engineering/blood-suture/main/assets/suture.svg",
+  "blood": {
+    "testedVersions": [
+      "0.0.25"
+    ],
+    "notes": "Tested with the Linux x86_64 public compiler; compatibility before Blood 1.0 is not guaranteed."
+  },
+  "platforms": [
+    "linux"
+  ],
+  "maturity": "experimental",
+  "topics": [
+    "parser",
+    "parser-combinators",
+    "binary",
+    "testing"
+  ],
+  "usage": {
+    "summary": "Compose typed byte parsers using the suture package.",
+    "commands": [
+      {
+        "label": "Add dependency",
+        "command": "blood pkg add github:thirdage-engineering/blood-suture@v0.1.0 --name suture"
+      }
+    ]
+  },
+  "safety": {
+    "notes": [
+      "Blood and Suture are pre-alpha or experimental; no claim of production readiness. Suture's declared package capabilities are empty."
+    ]
+  },
+  "links": [
+    {
+      "label": "Source",
+      "url": "https://github.com/thirdage-engineering/blood-suture",
+      "kind": "source"
+    }
+  ]
+}

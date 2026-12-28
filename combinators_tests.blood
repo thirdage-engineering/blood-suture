@@ -1,0 +1,40 @@
+namespace suture
+
+test "pair reads consecutive integers" {
+    let r = pair<u16, u16>([0x01u8, 0x02u8, 0x03u8, 0x04u8], 0, u16be, u16le)
+    assert r is .Ok(p) && p.value.first == 258 && p.value.second == 1027 && p.next == 4
+}
+
+priv fn letter_a(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> { tag(input, offset, b"a") }
+priv fn letter_b(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> { tag(input, offset, b"b") }
+priv fn empty(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> { take(input, offset, 0) }
+priv fn invalid(input: [u8], offset: u64) -> Result<Parsed<Span>, ParseError> {
+    .Ok(Parsed { value: Span { start: offset, end: offset }, next: input.len() + 1 })
+}
+priv fn widen(move n: u8) -> u64 { n.to_u64() }
+
+test "alt only backtracks on mismatch" {
+    assert alt<Span>(b"b", 0, letter_a, letter_b) is .Ok(p) && p.next == 1
+    assert alt<Span>(b"", 0, letter_a, letter_b) is .Err(e) && e.kind == .UnexpectedEnd
+    assert alt<Span>(b"a", 0, invalid, letter_b) is .Err(e) && e.kind == .InvalidParser
+}
+
+test "optional preserves mismatch cursor and propagates EOF" {
+    assert optional<Span>(b"b", 0, letter_a) is .Ok(p) && p.next == 0 && p.value.is_none()
+    assert optional<Span>(b"a", 0, letter_a) is .Ok(p) && p.next == 1 && p.value.is_some()
+    assert optional<Span>(b"", 0, letter_a) is .Err(e) && e.kind == .UnexpectedEnd
+}
+
+test "many bounded and no progress" {
+    assert many<Span>(b"aaab", 0, 100, letter_a) is .Ok(p) && p.value.len() == 3 && p.next == 3
+    assert many<Span>(b"aaa", 0, 2, letter_a) is .Ok(p) && p.value.len() == 2 && p.next == 2
+    assert many<Span>(b"a", 0, 100, empty) is .Err(e) && e.kind == .NoProgress
+    assert many<Span>(b"a", 0, 100, invalid) is .Err(e) && e.kind == .InvalidParser
+    assert many<Span>(b"a", 0, 100, letter_a) is .Err(e) && e.kind == .UnexpectedEnd
+}
+
+test "mapping and complete" {
+    assert map<u8, u64>([7u8], 0, byte, widen) is .Ok(p) && p.value == 7 && p.next == 1
+    assert complete<u8>(b"a", 0, byte) is .Ok(p) && p.value == 97
+    assert complete<u8>(b"ab", 0, byte) is .Err(e) && e.kind == .TrailingInput && e.offset == 1
+}
